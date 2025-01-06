@@ -1,0 +1,75 @@
+services:
+  database:
+    container_name: grpcchatter_database
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - grpcchatter_data:/var/lib/postgresql/data
+      - ./dbscripts/:/docker-entrypoint-initdb.d/
+    networks:
+      - grpcchatter_net
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-postgres}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+        reservations:
+          cpus: '0.5'
+          memory: 256M
+
+  server:
+    container_name: grpcchatter_server
+    build:
+      context: .
+      dockerfile: ./Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@database:5432/${POSTGRES_DB:-postgres}?sslmode=disable
+      DATABASE_MAX_CONNS: ${DATABASE_MAX_CONNS:-25}
+      DATABASE_MIN_CONNS: ${DATABASE_MIN_CONNS:-5}
+      REST_SERVER_ADDRESS: 0.0.0.0
+      REST_SERVER_PORT: 8080
+      GRPC_SERVER_ADDRESS: 0.0.0.0
+      GRPC_SERVER_PORT: 5050
+      SECRET: ${SECRET:-12345678901234567890123456789012}
+      TOKEN_DURATION: ${TOKEN_DURATION:-24h}
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+    networks:
+      - grpcchatter_net
+    ports:
+      - "${GRPC_PORT:-5050}:5050"
+      - "${REST_PORT:-8080}:8080"
+    depends_on:
+      database:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 512M
+        reservations:
+          cpus: '0.5'
+          memory: 128M
+
+volumes:
+  grpcchatter_data:
+    driver: local
+
+networks:
+  grpcchatter_net:
+    driver: bridge
